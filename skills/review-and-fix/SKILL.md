@@ -1,11 +1,11 @@
 ---
 name: review-and-fix
-description: Review and repair artifacts changed by the current implementation task until the final revision passes three distinct review passes with no actionable findings. Include rendered UI and interaction checks for web UI changes. Use after workspace-changing tasks and before reporting completion. Do not use as permission to commit, push, deploy, or modify unrelated work.
+description: Review and repair artifacts changed by the current implementation task in a loop until a full review finds no actionable findings. Include rendered UI and interaction checks for web UI changes. Use after workspace-changing tasks and before reporting completion. Do not use as permission to commit, push, deploy, or modify unrelated work.
 ---
 
 # Review and Fix
 
-Exit successfully only when the final revision has no actionable findings after all three review passes and the applicable validation has completed successfully.
+Repeat a full review-and-fix loop until a complete review of the final revision produces no actionable findings and all applicable validation has completed successfully.
 
 ## Boundaries
 
@@ -27,17 +27,17 @@ A finding qualifies only when it:
 
 Do not manufacture findings, pursue subjective style preferences, or repair unrelated existing problems.
 
-## Review Cycle
+## Review Loop
 
-### Pass 1: Scope and Diff Integrity
+Each iteration reviews the complete current task diff and affected behavior before deciding whether another fix iteration is needed:
+
+### Scope and Diff Integrity
 
 Review the complete task diff and recover the user's requested checks from the task context. Keep explicit UI-review requests in the acceptance criteria.
 
 Check requirements coverage, accidental files, unrelated edits, generated noise, secrets, unused code, unnecessary abstractions, instruction violations, and interference with other contributors' work.
 
-Continue through the complete diff after finding the first issue.
-
-### Pass 2: Correctness and Adversarial Behavior
+### Correctness and Edge Cases
 
 Reread the changed implementation, tests, call sites, and affected flows.
 
@@ -45,7 +45,7 @@ Check assumptions, edge cases, failure paths, async behavior, stale state, concu
 
 For web UI, also trace the changed user flow and its expected visible states.
 
-### Pass 3: Evidence and Runtime Behavior
+### Validation and Runtime Behavior
 
 Run the relevant targeted and broader validation required by the changed surface and project instructions. Wait for every command to finish.
 
@@ -58,23 +58,24 @@ For web UI changes or an explicit UI-review request, apply the shared `AGENTS.md
 
 Reinspect the final diff after formatting, tests, and generated-file changes.
 
-## Fix and Restart
+## Fix and Repeat
 
-After any pass with findings:
+Complete the full review of the current revision rather than stopping at the first issue.
 
-1. Finish reviewing that entire pass.
-2. Apply the smallest safe fixes for all in-scope findings.
-3. Add or update regression coverage where behavior changed.
-4. Run the affected validation.
-5. Restart the review cycle from Pass 1.
+If the iteration finds any actionable issues:
 
-The final revision must complete Passes 1, 2, and 3 consecutively without actionable findings. Repeating the same superficial review does not count as three passes.
+1. Apply the smallest safe fixes for all in-scope findings.
+2. Add or update regression coverage where behavior changed.
+3. Run the affected validation.
+4. Start another full review iteration on the updated revision.
+
+Stop only when a complete review of the unchanged final revision finds no actionable findings and all applicable validation passes, or when a blocker requires user judgment or broader authorization.
 
 ## Final Result
 
 Report in a few short bullets, ordered by importance:
 
-- whether the final review cycle passed, with any blocker or required user action first;
+- whether the review-and-fix loop completed cleanly, with any blocker or required user action first;
 - material findings fixed;
 - validation commands and completed results, including rendered UI evidence when applicable; and
 - remaining unverified behavior or risks.
