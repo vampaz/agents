@@ -421,19 +421,35 @@ function formatYamlScalar(value) {
     str === '' ||
     str !== str.trim() ||
     /[\n\r\t:#\[\]{},&*!|>'"%@`?]/.test(str) ||
+    /^-(?:\s|$)/.test(str) ||
     /^(?:true|false|null|~|-?(?:0|[1-9]\d*)(?:\.\d+)?)$/i.test(str);
 
   return needsQuotes ? JSON.stringify(str) : str;
 }
 
 /**
- * Serializes a flat object into a YAML frontmatter block delimited by "---".
+ * Serializes a frontmatter object (scalars and scalar arrays) into a YAML
+ * frontmatter block delimited by "---".
  */
 export function serializeFrontmatter(fields) {
   const lines = ['---'];
 
   for (const [key, value] of Object.entries(fields)) {
     if (value === undefined || value === null) {
+      continue;
+    }
+    if (Array.isArray(value)) {
+      if (value.length === 0) {
+        lines.push(`${key}: []`);
+        continue;
+      }
+      lines.push(`${key}:`);
+      for (const item of value) {
+        if (item === undefined || item === null || typeof item === 'object') {
+          throw new Error(`cannot serialize non-scalar array item for '${key}'`);
+        }
+        lines.push(`  - ${formatYamlScalar(item)}`);
+      }
       continue;
     }
     lines.push(`${key}: ${formatYamlScalar(value)}`);

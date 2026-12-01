@@ -12,7 +12,7 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { ANTIGRAVITY_MODELS } from './agent_to_antigravity.mjs';
+import { ANTIGRAVITY_KNOWN_TOOLS, ANTIGRAVITY_MODELS } from './agent_to_antigravity.mjs';
 import { isValidClaudeName } from './agent_to_claude.mjs';
 import { parseCodexPin } from './agent_to_codex.mjs';
 import { isMainModule, loadPins, parseFrontmatter } from './lib/frontmatter.mjs';
@@ -45,6 +45,30 @@ const ANTIGRAVITY_KEYS = new Set([
 ]);
 const ANTIGRAVITY_EXEC_POLICIES = new Set(['off', 'auto', 'eager', 'sandbox']);
 const ALLOWED_PIN_HARNESSES = new Set(['claude', 'codex', 'antigravity']);
+
+function validateAntigravityTools(tools) {
+  if (!Array.isArray(tools)) {
+    return `tools must be an array, got ${typeof tools}`;
+  }
+
+  const invalid = [];
+  const unknown = [];
+  for (const tool of tools) {
+    if (typeof tool !== 'string' || tool.trim() === '') {
+      invalid.push(JSON.stringify(tool));
+    } else if (!ANTIGRAVITY_KNOWN_TOOLS.has(tool)) {
+      unknown.push(tool);
+    }
+  }
+
+  if (invalid.length > 0) {
+    return `invalid tools entries ${invalid.join(', ')}`;
+  }
+  if (unknown.length > 0) {
+    return `unknown antigravity tools ${JSON.stringify(unknown)}`;
+  }
+  return null;
+}
 
 function parseSimpleToml(contents, source) {
   const result = Object.create(null);
@@ -256,6 +280,8 @@ export function validateAgentsDirectory(dir, schema) {
       const unknown = Object.keys(frontmatter).filter((key) => !ANTIGRAVITY_KEYS.has(key));
       const agentName = String(frontmatter.name ?? '');
       const description = String(frontmatter.description ?? '');
+      const toolsError =
+        frontmatter.tools !== undefined ? validateAntigravityTools(frontmatter.tools) : null;
 
       if (agentName.trim() === '') {
         results.push({ ok: false, message: `FAIL ${name}: missing name` });
@@ -265,6 +291,9 @@ export function validateAgentsDirectory(dir, schema) {
         failures += 1;
       } else if (unknown.length > 0) {
         results.push({ ok: false, message: `FAIL ${name}: unknown keys ${JSON.stringify(unknown)}` });
+        failures += 1;
+      } else if (toolsError) {
+        results.push({ ok: false, message: `FAIL ${name}: ${toolsError}` });
         failures += 1;
       } else if (frontmatter.model !== undefined && !ANTIGRAVITY_MODELS.has(String(frontmatter.model))) {
         results.push({
@@ -282,9 +311,10 @@ export function validateAgentsDirectory(dir, schema) {
         });
         failures += 1;
       } else {
+        const toolCount = Array.isArray(frontmatter.tools) ? frontmatter.tools.length : 0;
         results.push({
           ok: true,
-          message: `OK   ${name} name=${agentName} model=${JSON.stringify(frontmatter.model ?? 'inherit')} exec=${JSON.stringify(frontmatter.commandExecutionPolicy ?? 'default')}`,
+          message: `OK   ${name} name=${agentName} model=${JSON.stringify(frontmatter.model ?? 'inherit')} tools=${toolCount} exec=${JSON.stringify(frontmatter.commandExecutionPolicy ?? 'default')}`,
         });
       }
     }

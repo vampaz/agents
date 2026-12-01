@@ -118,7 +118,7 @@ test('convertToCodex emits valid TOML and ignores empty codex pins in list', () 
   assert.match(toml, /Do not create, edit, or delete files\./);
 });
 
-test('convertToAntigravity maps model pins, shell deny policy, and denied instructions', () => {
+test('convertToAntigravity maps model pins, tools, shell deny policy, and denied instructions', () => {
   const source = [
     '---',
     'description: Reviews code',
@@ -144,12 +144,95 @@ test('convertToAntigravity maps model pins, shell deny policy, and denied instru
 
   const { frontmatter, body } = parseFrontmatter(out);
   assert.equal(frontmatter.name, 'review');
+  assert.deepEqual(frontmatter.tools, [
+    'read_file',
+    'search_web',
+    'schedule',
+    'manage_task',
+    'send_message',
+  ]);
   assert.equal(frontmatter.subagent, true);
   assert.equal(frontmatter.mainAgent, false);
   assert.equal(frontmatter.model, 'flash');
   assert.equal(frontmatter.commandExecutionPolicy, 'off');
   assert.match(body, /Do not create, edit, or delete files\./);
   assert.match(body, /Do not run shell commands\./);
+});
+
+test('convertToAntigravity derives tools for watcher, editor-only, and unrestricted agents', () => {
+  const watcherSource = [
+    '---',
+    'description: Watches CI runs',
+    'mode: subagent',
+    'permissions:',
+    '  - action: edit',
+    "    resource: '*'",
+    '    effect: deny',
+    '  - action: subagent',
+    "    resource: '*'",
+    '    effect: deny',
+    '---',
+    '',
+    'Watch target.',
+  ].join('\n');
+
+  const watcherOut = convertToAntigravity(
+    '/tmp/watcher.md',
+    watcherSource,
+    { watcher: { antigravity: 'flash' } },
+    () => {},
+  );
+  const watcherParsed = parseFrontmatter(watcherOut);
+  assert.deepEqual(watcherParsed.frontmatter.tools, [
+    'read_file',
+    'search_web',
+    'schedule',
+    'manage_task',
+    'send_message',
+    'run_command',
+  ]);
+  assert.equal(watcherParsed.frontmatter.commandExecutionPolicy, undefined);
+  assert.match(watcherParsed.body, /Do not create, edit, or delete files\./);
+  assert.match(watcherParsed.body, /Do not launch other agents\./);
+
+  const docsSource = [
+    '---',
+    'description: Writes docs',
+    'mode: subagent',
+    'permissions:',
+    '  - action: shell',
+    "    resource: '*'",
+    '    effect: deny',
+    '---',
+    '',
+    'Write clearly.',
+  ].join('\n');
+
+  const docsParsed = parseFrontmatter(convertToAntigravity('/tmp/docs-writer.md', docsSource, {}, () => {}));
+  assert.deepEqual(docsParsed.frontmatter.tools, [
+    'read_file',
+    'search_web',
+    'schedule',
+    'manage_task',
+    'send_message',
+    'edit_file',
+    'write_file',
+  ]);
+  assert.equal(docsParsed.frontmatter.commandExecutionPolicy, 'off');
+
+  const fullSource = '---\ndescription: Simplifies code\nmode: subagent\n---\n\nSimplify.\n';
+  const fullParsed = parseFrontmatter(convertToAntigravity('/tmp/code-simplifier.md', fullSource, {}, () => {}));
+  assert.deepEqual(fullParsed.frontmatter.tools, [
+    'read_file',
+    'search_web',
+    'schedule',
+    'manage_task',
+    'send_message',
+    'edit_file',
+    'write_file',
+    'run_command',
+  ]);
+  assert.equal(fullParsed.frontmatter.commandExecutionPolicy, undefined);
 });
 
 test('validateAgentsDirectory rejects unknown schema and validates models.yml', () => {
@@ -188,11 +271,57 @@ test('validateSkillEntry catches unknown fields and directory mismatches', () =>
   assert.match(errs.join(' '), /does not match directory/);
 });
 
-test('serializeFrontmatter quotes values with colons cleanly', () => {
-  const out = serializeFrontmatter({ name: 'demo', description: 'Key: value' });
+test('serializeFrontmatter quotes values with colons cleanly and round-trips arrays', () => {
+  const out = serializeFrontmatter({
+    name: 'demo',
+    description: 'Key: value',
+    tools: ['read_file', 'run_command', 'flag: yes', '- item'],
+    empty: [],
+    subagent: true,
+  });
   const { frontmatter } = parseFrontmatter(`${out}\nBody\n`);
   assert.equal(frontmatter.name, 'demo');
   assert.equal(frontmatter.description, 'Key: value');
+  assert.deepEqual(frontmatter.tools, ['read_file', 'run_command', 'flag: yes', '- item']);
+  assert.deepEqual(frontmatter.empty, []);
+  assert.equal(frontmatter.subagent, true);
+
+  assert.throws(
+    () => serializeFrontmatter({ tools: [{ bad: true }] }),
+    /non-scalar array item/,
+  );
+});
+
+test('validateAgentsDirectory validates antigravity tools entries', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'antigravity-tools-test-'));
+  try {
+    writeFileSync(
+      join(dir, 'good.md'),
+      '---\nname: good\ndescription: Good agent\ntools:\n  - read_file\n  - run_command\n---\nBody\n',
+    );
+    writeFileSync(
+      join(dir, 'unknown-tool.md'),
+      '---\nname: unknown-tool\ndescription: Bad tool\ntools:\n  - read_file\n  - bash\n---\nBody\n',
+    );
+    writeFileSync(
+      join(dir, 'non-array.md'),
+      '---\nname: non-array\ndescription: Scalar tools\ntools: read_file\n---\nBody\n',
+    );
+    writeFileSync(
+      join(dir, 'empty-entry.md'),
+      '---\nname: empty-entry\ndescription: Empty tool entry\ntools:\n  - ""\n---\nBody\n',
+    );
+
+    const { failures, results } = validateAgentsDirectory(dir, 'antigravity');
+    assert.equal(failures, 3);
+    const byMessage = results.map((r) => r.message).join('\n');
+    assert.match(byMessage, /OK\s+good\.md.*tools=2/);
+    assert.match(byMessage, /FAIL unknown-tool\.md: unknown antigravity tools \["bash"\]/);
+    assert.match(byMessage, /FAIL non-array\.md: tools must be an array/);
+    assert.match(byMessage, /FAIL empty-entry\.md: invalid tools entries ""/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('parseYaml handles sequence mapping items with extra spaces after dash', () => {

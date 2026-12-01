@@ -14,6 +14,21 @@ import { isMainModule, loadPins, parseFrontmatter, serializeFrontmatter } from '
 
 export const ANTIGRAVITY_MODELS = new Set(['inherit', 'flash_lite', 'flash', 'pro']);
 
+export const ANTIGRAVITY_BASE_TOOLS = [
+  'read_file',
+  'search_web',
+  'schedule',
+  'manage_task',
+  'send_message',
+];
+
+export const ANTIGRAVITY_KNOWN_TOOLS = new Set([
+  ...ANTIGRAVITY_BASE_TOOLS,
+  'edit_file',
+  'write_file',
+  'run_command',
+]);
+
 const INSTRUCTIONS_BY_DENIED_ACTION = {
   edit: 'Do not create, edit, or delete files.',
   shell: 'Do not run shell commands.',
@@ -22,6 +37,7 @@ const INSTRUCTIONS_BY_DENIED_ACTION = {
 
 export function collectAntigravityRestrictions(frontmatter, source, warn = console.error) {
   const instructions = [];
+  const deniedActions = new Set();
   let commandExecutionPolicy = null;
   const rules = Array.isArray(frontmatter.permissions) ? frontmatter.permissions : [];
 
@@ -49,15 +65,25 @@ export function collectAntigravityRestrictions(frontmatter, source, warn = conso
       continue;
     }
 
+    deniedActions.add(action);
     if (action === 'shell') {
       commandExecutionPolicy = 'off';
     }
     instructions.push(instruction);
   }
 
+  const tools = [...ANTIGRAVITY_BASE_TOOLS];
+  if (!deniedActions.has('edit')) {
+    tools.push('edit_file', 'write_file');
+  }
+  if (!deniedActions.has('shell')) {
+    tools.push('run_command');
+  }
+
   return {
     instructions: [...new Set(instructions)],
     commandExecutionPolicy,
+    tools,
   };
 }
 
@@ -70,10 +96,16 @@ export function convertToAntigravity(source, contents, pins, warn = console.erro
     throw new Error(`${source}: the description field is required`);
   }
 
+  const { instructions, commandExecutionPolicy, tools } = collectAntigravityRestrictions(
+    frontmatter,
+    source,
+    warn,
+  );
   const mode = String(frontmatter.mode ?? 'subagent');
   const converted = {
     name,
     description,
+    tools,
     subagent: mode !== 'primary',
     mainAgent: mode === 'primary' || mode === 'all',
   };
@@ -89,11 +121,6 @@ export function convertToAntigravity(source, contents, pins, warn = console.erro
     converted.model = model;
   }
 
-  const { instructions, commandExecutionPolicy } = collectAntigravityRestrictions(
-    frontmatter,
-    source,
-    warn,
-  );
   if (commandExecutionPolicy) {
     converted.commandExecutionPolicy = commandExecutionPolicy;
   }
