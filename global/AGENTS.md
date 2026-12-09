@@ -162,9 +162,9 @@ Apply these adaptations of [ASD-STE100, Issue 9](https://www.asd-ste100.org/asse
 
 ### CI and test reporting
 
-- Monitor CI and long-running tests silently unless the user explicitly requests progress messages. Asking to monitor or wait is not such a request.
-- Do not announce queued or running jobs, shard results, coverage merging, report generation, retries, or "still waiting" updates.
-- Do not fill a general progress-update cadence with CI or test status. If waiting is the only remaining work, stay silent.
+- If the requested work is complete and pending CI is outside its completion criteria, give the result immediately and identify the pending checks.
+- When you switch to waiting for CI or a long-running test, tell the user once what has finished and which check or run you are waiting for. Link the run when available.
+- After that update, skip repeated status messages while nothing material has changed. Report routine job and shard results together at the end. Send periodic updates only if the user asks for them.
 - Keep updates from monitoring sub-agents internal. Report one concise, combined final outcome when the requested monitoring is finished; include the CI link when available.
 - During monitoring, interrupt only for a concrete blocker that needs the user's action or a material code finding or fix. Repair already-authorized failures without asking again.
 - If the user asks for status, answer that question briefly. It does not authorize continuing progress updates.
