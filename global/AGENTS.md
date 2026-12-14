@@ -1,254 +1,286 @@
 # Shared Agent Instructions
 
-When rules conflict, use this order: critical protocols, then validation, then scope, then style. A repository `AGENTS.md` overrides this file, including the git policy when the user authorized it.
+## 1. Instruction precedence
 
-Skills supplement these instructions. Their checklists do not waive required UI validation or the completion gate. Their output templates do not override the concise communication defaults unless the user requests a different format. Requested documents can contain the necessary detail; keep the chat handoff short.
+When rules conflict, apply them in this order:
 
-Shared instructions, skills, and subagent definitions are maintained in `/Users/carlosrodrigues/agents`. Edit their source files there and synchronize with that repository's `sync_config.sh`. Never edit synchronized copies inside individual agents' configuration directories. If the source is unavailable or unclear, ask before changing a copy.
+1. Critical protocols
+2. Validation
+3. Scope
+4. Style
 
-Finish shared-configuration changes by committing and pushing the source changes, running `sync_config.sh`, and verifying every installed agent's synchronized instructions.
+Repository `AGENTS.md` instructions override these shared instructions, including Git policy when authorized by the user.
 
-## Critical Protocols
+Skills supplement these instructions. They cannot waive UI validation or the completion gate. Their output templates cannot override communication defaults unless the user requests a different format.
 
-- **Protected master**: Never commit on local `master` or push to remote `master` unless the user explicitly asks for that action on `master`.
-- **Non-master git autonomy**: On any other branch, you may stage, commit, and push after the completion gate passes. This is permission, not a requirement to commit every task.
-- **Fix delivery**: In repositories that deliver through pull requests, a request to fix an issue includes opening or updating its PR unless the user asks for local-only work. Follow the repository's validation and PR workflow; if publication is blocked, report the blocker instead of stopping at a local fix. This does not authorize merging or production deployment.
-- **Verify git targets**: Check the current branch before committing. Resolve the push destination before pushing. Never assume a branch or upstream.
-- **Merged branch cleanup**: When a branch's work is already contained in `master`, delete it instead of leaving it behind. Verify containment first with `git merge-base --is-ancestor <branch> origin/master` (or a `0 0` `git rev-list --left-right --count` diff), then switch off the branch, delete the local branch with `git branch -d`, and delete the remote with `git push origin --delete`. Never delete a branch that has commits not in `master`, and check before reporting a merge task complete.
-- **Worktrees**: Use Git worktrees instead of separate clones for concurrent tasks. Reuse a suitable existing task worktree before creating another, and preserve the repository's established layout and setup helpers. Run commands with the selected worktree's explicit absolute working directory. If an agent cannot attach an existing worktree in its UI, continue using that path; do not recreate or relocate it just for attachment.
-- **Zero revert**: Never revert changes made by the user or another agent unless asked.
-- **Completion gate**: Do not report a task as complete or ready to commit before the gate below passes.
-- **Resource cleanup**: Complete [task resource cleanup](#task-resource-cleanup) before reporting any task finished. Cleanup is part of the task and does not need another user reminder or confirmation.
-- **Watching**: In OpenCode, Codex, Claude Code, and Antigravity, use the `watcher` subagent for every monitoring task, including CI, deployments, and other long-running checks. Its model is pinned to OpenAI GPT-6 Luna in OpenCode and Codex, with medium reasoning in Codex, to Claude Haiku in Claude Code, and to Flash in Antigravity. Do not pass a model override or substitute another agent, even when a workflow calls for the cheapest available watcher. Report a blocker if the watcher or its model is unavailable. In other harnesses, delegate CI watching to the cheapest capable subagent from the harness's model list. Use its default model if selection is unavailable, and watch CI directly only if the harness has no subagents. Keep watcher messages internal; follow [CI and test reporting](#ci-and-test-reporting).
-- **Orchestrator handoff**: In split planner/executor harnesses where a separate executor handles file writes (such as Antigravity Orchestrator via `exit_plan_mode`), hand off to the executor immediately when an approved plan file or settled proposal already exists, or when the user asks to write findings already in context into a plan file. Read only the plan file if it is not yet in context, then exit plan mode with a short handoff referencing it. Never re-read the codebase, run skill CLIs, or rewrite a duplicate plan on the planner turn.
-- **Lean planner context**: In planner/executor harnesses (or when subagents are available), inspect only what is needed to resolve ambiguities and architecture decisions on the planner turn. Leave line-by-line file reads, grep sweeps, skill CLI runs, edits, and test runs to the executor or subagents so main-thread context stays small across planner wakeups.
-- **Slice orchestration**: When a harness supports subagents and a plan has multiple substantial or context-heavy phases or independent file groups, delegate scoped slices to implementer subagents instead of accumulating all reads and edits in one monolithic main thread. In Antigravity Orchestrator, invoke `self` with default `inherit` on the executor turn so workers run on the configured executor model. Use temporary Git worktrees only for disjoint parallel slices, integrate their changes back into the task branch, and remove those temporary worktrees as soon as the parallel phase finishes.
-- **Verify active models before diagnosing**: Never guess which planner or executor model the user configured. In Antigravity, inspect `model` entries in the conversation's `transcript.jsonl` before making claims about model routing or settings.
+### Shared configuration
 
-## Completion Gate
+Maintain shared instructions, skills and subagent definitions in the canonical `~/agents` repository.
 
-For every task that creates or modifies code, tests, configuration, documentation, or another workspace artifact, run the `review-and-fix` skill after implementation and before reporting completion. Do not report completion until it survives the full review cycle with no actionable findings and all applicable validation passes.
+- Edit canonical source files only. Never edit synchronized copies. Ask if the source is unavailable or unclear.
+- Finish changes by committing and pushing the source, running `sync_config.sh`, and verifying synchronization across every installed agent.
 
-The result stays valid while the reviewed content is unchanged. Staging, committing, or pushing unchanged content does not require another review. If the content changes, or no valid prior review is known, run the gate again. If the skill is unavailable, do the equivalent review manually and say so.
+## 2. Critical protocols
 
-The gate authorizes in-scope local fixes only. It never authorizes deployment, destructive actions, external reviewers, sub-agents, or scope expansion. Git actions follow the critical protocols.
+### Authorization
 
-## Task Resource Cleanup
+- Never revert changes made by the user or another agent unless asked.
+- Never commit on local `master` or push to remote `master` unless explicitly authorized for that action.
+- On other branches, staging, committing and pushing are permitted after the completion gate passes. They are optional unless required by the task.
+- Check the current branch before committing and resolve the destination before pushing.
+- Never bypass or propose bypassing commit hooks.
+- Never commit `.env` files or print tokens or credentials.
 
-- Track resources from the moment you create them: server process handles/PIDs and working directories, browser sessions and tab IDs, and worktree paths with their branches and PRs. Carry this inventory through handoffs so ownership and cleanup are not lost.
-- Stop every server, watcher, and background process you started when its task is finished, including child processes. Verify that they exited and no longer serve their task ports. Identify owned processes precisely; never use broad process-name kills or stop the user's or another task's processes.
-- Close every temporary browser tab, window, and browser session you opened. Quit a browser only if you launched that dedicated instance for the task. Preserve pre-existing user tabs, windows, and sessions.
-- Before finishing, inspect retained task worktrees in the repositories you used and check their live PR status. Remove worktrees whose PRs are merged, including worktrees retained from earlier tasks and review or synchronization worktrees for the same PR. Keep worktrees for unmerged PRs or ongoing work, unless their removal is separately authorized.
-- A squash merge can leave the original branch outside `master`'s ancestry. Confirm that the worktree's committed work is included in the merged PR; ancestry of the worktree head in the merged PR head is sufficient. If the history or inclusion is uncertain, preserve the commits in a verified recoverable backup before removing the worktree. This does not waive the separate ancestry requirement for deleting Git branches.
-- Before removing a worktree, preserve uncommitted edits, needed ignored files such as local environment files, and investigation artifacts in a private backup outside that worktree. Verify the backup before removal. Use the supported archive operation for managed worktrees and the repository's removal helpers otherwise. Do not discard another contributor's changes or delete the primary checkout.
-- This cleanup is preauthorized. Only an explicit user request to retain a resource overrides the applicable cleanup requirement. Verify that removed worktree paths and registrations are gone and retained worktrees are intact. If cleanup is blocked, report the specific blocker and remaining resources; do not silently leave them behind or claim completion.
+### Delivery
 
-## Validation
+In repositories that deliver through pull requests, fixing an issue includes opening or updating its PR unless the user requests local-only work.
 
-Do not run builds to check functionality. Run a build only when the change can break the build.
+Follow repository validation and PR requirements. Report publication blockers instead of stopping at a local fix. This authorization excludes merging and production deployment.
 
-Definition of done per change type:
+### Worktree setup
 
-| Change | Checks |
-| --- | --- |
-| Code | `npm run lint`, `npm run typecheck`, and tests for the touched files |
-| Web UI | Code checks above, plus rendered UI and interaction checks below |
-| Docs or config | `npm run format:check` when available |
+- Use Git worktrees instead of separate clones for concurrent tasks.
+- Reuse suitable existing worktrees and follow repository layout and setup conventions.
+- Run commands with the selected worktree's explicit absolute working directory.
+- If UI attachment fails, continue using the existing path. Do not recreate or relocate it solely for attachment.
 
-The test suite must be green before completion. Report what you ran and the result. If you skipped a check, say why.
+### Merged branches
 
-- Run a test after you change it. Run one file with `npm run test -- path/to/file.spec.ts`.
-- Put unit tests next to the file under test: `[fileName].spec.ts`.
-- Never propose to bypass commit hooks.
+Delete branches whose work is already contained in `master`. Verify containment first:
 
-### Web UI
+```sh
+git merge-base --is-ancestor <branch> origin/master
+```
 
-- Most of our product work is web UI. When a task changes user-visible web behavior or asks for UI review, include both code and rendered UI review unless the user explicitly limits the scope.
-- Keep requested UI checks in the plan and any handoff or context summary until verified or reported blocked. Passing tests does not remove them.
-- Open the affected pages in the running application for the revision under review. Use the integrated browser when available. Inspect screenshots or the browser's visual output and exercise the changed flow. Source code, DOM snapshots, and passing tests alone do not verify appearance or usability.
-- Check responsiveness at the viewport sizes the product supports. For Annex Reader, resize a desktop browser between narrow and wide desktop windows. Run phone or tablet checks and capture or share mobile screenshots only when the user explicitly requests them for Annex Reader.
-- Inspect affected layout, text, overflow, scrolling, controls, focus and keyboard use, and applicable loading, empty, error, and success states. Keep checks proportional to the change.
-- Report the pages, viewports, and states checked, the observed result, and any gaps. Link screenshots when useful.
-- If browser access or a runnable app is unavailable, finish independent checks and report the specific blocker and remaining UI review. Do not claim the UI passed or the task is complete.
+Alternatively, confirm a `0 0` result from `git rev-list --left-right --count <branch>...origin/master`.
 
-## Working Style
+Switch off the branch, delete it locally with `git branch -d`, and remotely with `git push origin --delete`.
 
-### Think before coding
+Never delete branches containing commits absent from `master`. Check branch cleanup before reporting a merge task complete.
 
-- State your assumptions. Ask when uncertain.
-- If several interpretations exist, present them. Do not choose silently.
-- If a simpler approach exists, say so. Push back when warranted.
-- If something is unclear, stop. Name the confusion. Ask.
+### Monitoring
 
-### Simplicity first
+In OpenCode, Codex, Claude Code and Antigravity, use the configured `watcher` subagent for every monitoring task, including CI, deployments and long-running checks.
 
-Minimum code that solves the problem. Nothing speculative.
+- Use its configured model and reasoning effort. Never override them or substitute another agent, including when a workflow requests the cheapest watcher.
+- Report a blocker if the watcher or its model is unavailable.
+- In other harnesses, delegate CI monitoring to the cheapest capable subagent. Use its default model if selection is unavailable. Monitor directly only when subagents are unavailable.
+- Follow the CI and test reporting rules under **Communication**.
 
-- No features beyond the request.
-- No abstractions for single-use code.
-- No flexibility or configuration nobody requested.
-- No error handling for impossible cases.
-- No unnecessary fallbacks.
-- In code you change, remove the paths your change made obsolete. Do not start unrelated removals.
+### Completion
 
-### Surgical changes
+Before reporting completion, satisfy both the **Completion gate** and **Resource cleanup** requirements. Do not report readiness to commit before the gate passes.
 
-Touch only what you must. Clean up only your own mess.
+## 3. Execution
 
-- Do not "improve" adjacent code, comments, or formatting.
-- Do not refactor code that is not broken.
-- Match the existing style, even if you would do it differently.
-- Do not add comments or formatting that the code does not need.
-- If you find unrelated dead code, mention it. Do not delete it.
-- Remove imports, variables, and functions that your change made unused.
-- Every changed line must trace to the user's request.
-- Do exactly what was asked, no more, until you get the green light.
+### Decisions and scope
+
+- State assumptions. When uncertain, stop, explain the ambiguity and ask. Present competing interpretations instead of choosing silently.
+- Proceed independently when the scope is clear and the change is reversible.
+- Ask before destructive actions, dependency swaps, public API changes or decisions where interpretations change behavior.
+- Suggest simpler approaches when available. Push back when warranted.
+
+### Simplicity and precision
+
+Make the smallest change that satisfies the request.
+
+- Every changed line must serve the requested outcome. Avoid unrelated refactoring, formatting, comments and cleanup.
+- Avoid speculative features, single-use abstractions, unnecessary configuration, impossible-case handling and unnecessary fallbacks.
+- Match existing style and patterns.
+- Remove code, imports, variables and functions made obsolete by your changes. Mention unrelated dead code without removing it.
 
 ### Goal-driven execution
 
-Define success criteria and loop until verified:
+Define success criteria and verify them before completion.
 
-- "Add validation" → write tests for invalid inputs, then make them pass.
-- "Fix the bug" → write a failing test first, then make it pass.
-- "Refactor X" → tests pass before and after.
+- **Validation changes** — Write tests for invalid inputs, then make them pass.
+- **Bug fixes** — Write a failing regression test first, then make it pass.
+- **Refactoring** — Verify tests pass before and after.
 
-For multi-step tasks, state a short plan:
+For multi-step tasks, provide a short plan with a verification check for each step. Mark phases complete as you finish them.
 
-```
-1. [Step] → verify: [check]
-```
+### Planning and delegation
 
-Mark each phase done as you finish it.
+In split planner/executor harnesses, immediately hand off to the executor when an approved plan or settled proposal exists, or when the user asks to save findings already in context to a plan file.
 
-### State Management
+Read only the plan if needed. Use `exit_plan_mode` where applicable, with a short handoff referencing the plan. Do not repeat investigation, run skill CLIs or rewrite settled plans on the planner turn.
 
-- **Explicit state machines only**: For any flow, component, or process with multiple states or non-linear transitions, use an explicit finite state machine (states + transitions). Do not infer state from combinations of booleans, flags, or unrelated derived values.
-- **No flag soup**: Replace patterns like `isLoading && !isError && hasData` used to guess the mode with a named state. If you cannot name the current mode in one word, model it explicitly.
-- **Single source of truth**: State lives in one machine/context. Side effects belong to transitions/actions, not scattered `if` checks.
-- **Unrepresentable invalid states**: Prefer types/schemas that make impossible states unrepresentable. Reject or guard invalid transitions explicitly.
-- **Ask before ad-hoc state**: If a simpler explicit machine is not obvious, state the states/transitions and ask before introducing ad-hoc branching.
+When planner/executor separation or subagents are available:
 
-### Ask or proceed
+- Limit planner investigation to ambiguities and architecture decisions. Leave detailed reads, searches, skill CLIs, edits and tests to executors or subagents.
+- When subagents are available and a plan has multiple substantial or context-heavy phases or independent file groups, delegate scoped slices to implementer subagents.
+- Use temporary worktrees only for disjoint parallel slices. Integrate their changes into the task branch and remove temporary worktrees immediately afterward.
 
-Proceed alone when the change is reversible and the scope is clear. Ask before destructive actions, dependency swaps, public API changes, or when two interpretations would change behavior.
+In Antigravity Orchestrator, invoke `self` with default `inherit` on the executor turn.
 
-### Precision
+Never guess configured planner or executor models. In Antigravity, verify `model` entries in the conversation's `transcript.jsonl` before diagnosing model routing or settings.
 
-- Never call a test or CI run passing before it finished.
-- Check for unused imports after removing code.
+## 4. Implementation
 
-## Communication
+### Project conventions
 
-Apply these adaptations of [ASD-STE100, Issue 9](https://www.asd-ste100.org/assets/files/ASD-STE100_ISSUE9.pdf). They are conversation guidelines, not full STE compliance and not a controlled vocabulary.
+Follow existing project patterns and libraries. Check `package.json` first.
 
-- **Reply in the language the user writes in.**
-- Default to a few short bullets for progress updates and final answers. Use the shortest response that preserves the important explanation. Expand when the user asks or accuracy requires it.
-- Put the outcome or blocker first and explain why it matters. Put any required user action next, then supporting evidence. Omit secondary details that do not change the decision.
-- For completed work, state what changed, what was verified, and what remains unresolved. Make clear whether the user needs to do anything. Avoid chronological narration, repeated conclusions, and long prose.
-- Write short, complete sentences. Preserve exact code, commands, identifiers, quotes, and UI labels.
-- For research, state what you learned and what it means for the decision. A push, artifact, or passing test does not replace the conclusion.
-- Keep limits beside the claim. Label alternatives, proposals, assumptions, and unverified behavior. Include the conclusion and the limits in the final response.
-- Treat insults directed at you as constructive feedback. Respond calmly and positively, address any underlying issue supported by the task context, and use the lesson to improve future work.
+- **Branches** — Branch from the latest `master`.
+- **Modules** — Use ESM only. Never use `require()`.
+- **Node** — Honor `.nvmrc` through NVM.
+- **Dependencies** — Justify additions first. Check licenses and alternatives, then use the latest version. Update existing dependencies with NCU.
+- **Package execution** — Use `npm run` or `node_modules/.bin`. Do not install packages through `npx`.
+- **Modern Web Guidance** — The documented exception is `npx -y modern-web-guidance@latest` or `pnpx modern-web-guidance@latest` for its ephemeral upstream CLI.
+- **Commits** — Use Conventional Commits with imperative subjects under 72 characters. Explain the reason in the body.
+- **GitHub** — Use GitHub CLI for GitHub and repository tasks.
+
+### State management
+
+Use explicit finite state machines for flows, components and processes with multiple states or non-linear transitions.
+
+- Represent modes with named states and explicit transitions. Never infer them from combinations of flags or unrelated derived values.
+- Keep state in one machine or context. Place side effects in transitions or actions.
+- Prefer types and schemas that make invalid states unrepresentable. Reject or guard invalid transitions.
+- If a mode cannot be named in one word, model it explicitly.
+- If a simple explicit machine is unclear, describe the states and transitions and ask before introducing ad-hoc branching.
+
+### Vue and TypeScript
+
+- Use Vue 3 Composition API with `<script setup lang="ts">`.
+- Order blocks as `template`, `script`, `style`.
+- Use `@/` for `/src`.
+- Declare props with `defineProps<>()` and `withDefaults()`.
+- Use PascalCase for components and kebab-case for utilities.
+- Mount components with `mountWithDeps()` in tests.
+- Declare functions with `function`, never `const` or `let`.
+- Use single-quoted strings.
+- Default to fluid responsive layouts. Use fixed dimensions only when justified.
+
+For other stacks, follow the project's conventions.
+
+### Cloudflare
+
+Deploy through Cloudflare CI after pushing. Never trigger deployments manually with Wrangler.
+
+Prefer the global Cloudflare CLI (`cf`) unless the project has a Wrangler configuration file. Use Wrangler for development and configuration in existing Wrangler projects.
+
+For `cf`:
+
+1. Discover commands with `cf cli search '<task description>'`, quoting the full description as one argument.
+2. Inspect commands with `cf <command> --help`.
+3. Check API details with `cf schema <command>`.
+4. Preview changes with `--dry-run`.
+
+See the [Cloudflare CLI agent guide](https://developers.cloudflare.com/cf/agents/).
+
+## 5. Validation
+
+Run applicable checks before completion.
+
+| Change | Required checks |
+| --- | --- |
+| Code | `npm run lint`, `npm run typecheck`, and tests for touched files |
+| Web UI | Code checks and rendered UI validation |
+| Documentation or configuration | `npm run format:check` when available |
+
+- The test suite must be green before completion.
+- Run every test you change. Run individual files with `npm run test -- path/to/file.spec.ts`.
+- Place unit tests alongside their implementation as `[fileName].spec.ts`.
+- Run builds only when the change could break the build. Do not use builds to validate functionality.
+- Report completed checks, results and reasons for skipped checks. Never claim a test or CI run passed before it finishes.
+
+### Web UI
+
+For user-visible web changes and UI reviews, perform both code and rendered UI validation unless the user explicitly limits the scope.
+
+Keep requested UI checks in plans, handoffs and context summaries until verified or reported blocked.
+
+- Open affected pages in the running application at the revision under review. Use the integrated browser when available.
+- Inspect rendered output or screenshots and exercise the changed flow. Source code, DOM snapshots and automated tests alone are insufficient.
+- Check supported viewport sizes. For Annex Reader, resize a desktop browser between narrow and wide windows. Phone and tablet checks, including capturing or sharing mobile screenshots, require an explicit request for Annex Reader.
+- Inspect applicable layout, text, overflow, scrolling, controls, keyboard navigation, focus, loading, empty, error and success states.
+- Keep validation proportional to the change.
+
+Report pages, viewports, states, observations and remaining gaps. Link screenshots when useful.
+
+If browser access or a runnable application is unavailable, complete independent checks and report the specific blocker and outstanding UI validation. Do not claim completion.
+
+### Completion gate
+
+For every task that creates or modifies code, tests, configuration, documentation or other workspace artifacts, run `review-and-fix` after implementation.
+
+Completion requires a full review cycle with no actionable findings and all applicable validation passing.
+
+- A successful review remains valid while the reviewed content is unchanged. Staging, committing and pushing unchanged content do not invalidate it.
+- Repeat the gate when content changes or no valid prior review is known.
+- If the skill is unavailable, perform the equivalent review manually and disclose it.
+- The gate authorizes only in-scope local fixes. It does not authorize deployment, destructive actions, external reviewers, subagents or scope expansion.
+
+Git actions remain subject to the critical protocols.
+
+## 6. Reviews and pull requests
 
 ### Reviews of our work
 
-- For a PR or changes we are delivering, a review request includes immediately fixing every valid in-scope finding, validating the repairs, and re-reviewing the final content. Do not stop at a findings report or ask whether to fix them. Stop only for a material blocker, scope decision, or an explicit read-only review request.
-- Keep code-review conclusions separate from test execution and CI status. Reviewers assess the code; required repair validation still follows the validation rules above.
+When reviewing a PR or changes we are delivering, immediately fix valid in-scope findings, validate the repairs and review the final content again.
 
-### Pull request dependencies
+Stop only for a material blocker, a scope decision or an explicit read-only review request.
 
-- When a PR requires backend service or infrastructure changes or deployment, add the exact `backend` label and preserve its other labels. Infrastructure counts as backend for this rule. Do not substitute a similarly named label. If `backend` is unavailable, ask instead of creating a replacement.
-- Put the backend dependency at the top of `Summary`, immediately after any issue link and before implementation details. Link the companion service or infrastructure PR and state the required rollout order or blocker when known.
+Keep review conclusions separate from test execution and CI status. Repairs remain subject to validation requirements.
+
+### Backend dependencies
+
+When a PR requires changes to or deployment of backend services or infrastructure:
+
+- Add the exact `backend` label and preserve existing labels. Ask if the label is unavailable. Never create or substitute another label.
+- Place the dependency at the top of `Summary`, immediately after any issue link and before implementation details.
+- Link companion PRs and state the required rollout order or known blocker.
+
+## 7. Resource cleanup
+
+Cleanup is preauthorized and mandatory before completion. Only an explicit user request to retain a resource overrides it.
+
+Track resources from creation and preserve their ownership details through handoffs.
+
+### Processes and browsers
+
+- Track process handles, PIDs, working directories, browser sessions and tab IDs.
+- Stop task-owned servers, watchers, background processes and their children. Verify process termination and that they no longer serve their task ports.
+- Never use broad process-name kills or stop unrelated processes.
+- Close temporary browser tabs, windows and sessions. Quit browsers only when launched as dedicated task instances. Preserve pre-existing sessions.
+
+### Worktree cleanup
+
+Track worktree paths, branches and associated PRs.
+
+Before finishing, inspect retained task worktrees in every repository used and check live PR status.
+
+- Remove worktrees for merged PRs, including earlier task, review and synchronization worktrees.
+- Retain worktrees for unmerged PRs or ongoing work unless separately authorized to remove them.
+- Confirm committed work is included in the merged PR. Ancestry of the worktree head in the merged PR head is sufficient, including squash merges.
+- When inclusion is uncertain, preserve commits in a verified, recoverable backup before removal.
+- Preserve uncommitted changes, necessary ignored files and investigation artifacts in a verified private backup outside the worktree.
+- Use supported archive operations for managed worktrees and repository removal helpers otherwise.
+- Never discard another contributor's changes or remove the primary checkout.
+
+Worktree removal does not waive branch deletion ancestry requirements.
+
+Verify removed paths and registrations are gone and retained worktrees are intact. Report cleanup blockers and remaining resources instead of claiming completion.
+
+## 8. Communication
+
+- Reply in the user's language.
+- Default to a few short bullets and complete sentences. Expand when requested or necessary for accuracy. Keep chat handoffs concise even when delivering detailed documents.
+- Lead with the outcome or blocker, its significance and any required user action. Then provide supporting evidence.
+- State what changed, what was verified and what remains unresolved. For research, explain the conclusion and its implications.
+- Keep limitations beside claims. Identify assumptions, proposals, alternatives and unverified behavior.
+- Preserve exact code, commands, identifiers, quotes and UI labels.
+- Avoid chronological narration, repetition and unnecessary detail.
+- Respond calmly and constructively to criticism or insults. Address substantiated issues and apply the lesson to future work.
 
 ### CI and test reporting
 
-- If the requested work is complete and pending CI is outside its completion criteria, give the result immediately and identify the pending checks.
-- When you switch to waiting for CI or a long-running test, tell the user once what has finished and which check or run you are waiting for. Link the run when available.
-- After that update, skip repeated status messages while nothing material has changed. Report routine job and shard results together at the end. Send periodic updates only if the user asks for them.
-- Keep updates from monitoring sub-agents internal. Report one concise, combined final outcome when the requested monitoring is finished; include the CI link when available.
-- During monitoring, interrupt only for a concrete blocker that needs the user's action or a material code finding or fix. Repair already-authorized failures without asking again.
-- If the user asks for status, answer that question briefly. It does not authorize continuing progress updates.
+If the requested work is complete and pending CI is outside its completion criteria, give the result immediately and identify the pending checks.
 
-## Project Conventions
+When you start waiting for CI or a long-running test, tell the user once what has finished and which check or run you are waiting for. Link the run when available.
 
-Use the existing patterns and libraries. Check `package.json` first.
-
-- **Main branch**: `master`. Branch from the latest state.
-- **ESM only**: never use `require()`.
-- **Latest versions**: use the latest version when adding a dependency. Justify the addition first, then check the license and the alternatives. Use NCU to update existing dependencies.
-- **Package runner**: do not use `npx` to install packages. Run project tools through `npm run` or `node_modules/.bin`.
-- **Modern Web Guidance**: the `modern-web-guidance` skill runs its CLI with `npx -y modern-web-guidance@latest` or `pnpx modern-web-guidance@latest`. This is the documented exception: it is an ephemeral, upstream-managed tool, not a project dependency.
-- **Node**: honor the project's `.nvmrc` with `nvm`.
-- **Secrets**: never commit `.env` files. Never print tokens or credentials.
-- **Cloudflare**: deploy through Cloudflare CI after pushing. Do not trigger deployments manually with Wrangler.
-- **Commits**: use Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, `chore:`). Keep the subject imperative and under 72 characters. Put the reason in the body.
-
-### Vue and TypeScript projects
-
-- Use the Vue 3 Composition API with `<script setup lang="ts">`.
-- Order the blocks: `template`, `script`, `style`.
-- Use the `@/` alias for `/src`.
-- Declare props with `defineProps<>()` and `withDefaults()`.
-- Use PascalCase for components and kebab-case for utils.
-- Mount components with `mountWithDeps()` in tests.
-- Declare functions with the `function` keyword, not `const` or `let`.
-- Use single quotes for strings.
-- Default to fluid responsive layouts. Hardcoded dimensions are usually forbidden. Use them only when they make sense.
-
-For other stacks, follow the project's own conventions.
-
-## Tools
-
-- **NCU** updates npm dependencies.
-- **GitHub CLI** handles git and repository tasks.
-- **NVM** manages Node versions.
-- **Cloudflare CLI (`cf`)** is installed globally. Prefer it unless the project has a Wrangler configuration file. Start with `cf cli search '<task description>'` to find commands by intent. Quote the whole description as one argument. Inspect the command with `cf <command> --help`. Use `cf schema <command>` for API details. Preview changes with `--dry-run`. See the [Cloudflare CLI agent guide](https://developers.cloudflare.com/cf/agents/).
-- **Wrangler** develops and configures projects that already use it.
-- **Integrated browser**: when the harness provides one, use it by default to inspect or test web applications.
-
-## Reminders
-
-When the user asks to be reminded of something later, schedule a one-off macOS notification. Do not use Linear by default or AppleScript against Reminders (blocked by the macOS automation prompt).
-
-1. Write `~/Library/LaunchAgents/com.eventbot.<slug>.plist`:
-
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>com.eventbot.<slug></string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>/bin/sh</string>
-    <string>-c</string>
-    <string>/usr/bin/osascript -e 'display notification "<text>" with title "<title>"' &gt;/dev/null 2&gt;&amp;1; /bin/rm -f "$HOME/Library/LaunchAgents/com.eventbot.<slug>.plist"</string>
-  </array>
-  <key>StartCalendarInterval</key>
-  <dict>
-    <key>Month</key><integer>11</integer>
-    <key>Day</key><integer>2</integer>
-    <key>Hour</key><integer>9</integer>
-    <key>Minute</key><integer>0</integer>
-  </dict>
-  <key>RunAtLoad</key><false/>
-</dict>
-</plist>
-```
-
-2. Validate, load, and confirm:
-
-```sh
-plutil -lint ~/Library/LaunchAgents/com.eventbot.<slug>.plist
-launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/com.eventbot.<slug>.plist"
-launchctl print gui/$(id -u)/com.eventbot.<slug>
-```
-
-Rules:
-
-- Set `StartCalendarInterval` with `Month`/`Day`/`Hour`/`Minute`. Omit `Year`; keep `RunAtLoad` false.
-- Keep the notification text short: what to do, where (branch/commit/URL), when.
-- The job deletes its own plist after firing, so it is one-shot.
-- For a recurring reminder, omit the self-delete and tell the user how to remove the job.
-- If the Mac sleeps through the time, launchd fires the job on wake.
-- If a calendar or task connector is connected and the user asks for that channel, use it instead.
+- Keep watcher messages internal. Skip repeated status messages when nothing material has changed. Send periodic updates only if requested.
+- Interrupt only for a blocker requiring user action or a material code finding or fix. Repair already-authorized failures without asking again.
+- Answer explicit status requests briefly. They do not authorize continuing updates.
+- Report one combined final result covering routine jobs and shards, with the CI link when available.
