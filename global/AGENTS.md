@@ -111,6 +111,21 @@ In Antigravity Orchestrator, invoke `self` with default `inherit` on the executo
 
 Never guess configured planner or executor models. In Antigravity, verify `model` entries in the conversation's `transcript.jsonl` before diagnosing model routing or settings.
 
+### Local network compute
+
+Four machines are available on the local network over SSH using `.local` mDNS hostnames. Check the current host with `hostname` and offload or distribute work when another machine is a better fit for architecture, memory, GPU, KVM virtualization or always-on execution.
+
+| Host | User | OS / Arch | Compute & Storage | Network & Best Fit |
+| --- | --- | --- | --- | --- |
+| `studio.local` | `carlosrodrigues` | macOS (`arm64`) | Mac Studio, Apple M4 Max (16-core CPU, 40-core Metal GPU), 128 GB unified memory, 1 TB SSD | 2.5 GbE + work Tailscale. Heavy macOS/`arm64` builds, large local LLM/MLX/Metal inference (LM Studio), OrbStack containers. |
+| `work.local` | `carlosrodrigues` | macOS (`arm64`) | MacBook Pro, Apple M5 Pro (18-core CPU, 20-core Metal GPU), 48 GB unified memory, 1 TB SSD | LAN + work Tailscale. Primary work laptop (local dev stacks, OrbStack, LM Studio); portable, so check availability before offloading. |
+| `work1.local` | `carlos` | Fedora Linux (`x86_64`) | HP Z2 Mini G1a, AMD Ryzen AI MAX+ PRO 395 (16c/32t, Radeon 8060S `gfx1151` ROCm/NPU), 128 GB RAM (~64 GB GPU GTT), 2 TB NVMe | 2.5 GbE + work Tailscale. Heavy native Linux `x86_64` builds/tests, KVM/QEMU VMs (`/dev/kvm`), Docker/Podman, ROCm/LM Studio inference. |
+| `cloud.local` | `carlos` | Ubuntu LTS (`x86_64`) | Intel N100 (4c/4t, Intel UHD), 16 GB RAM, 1 TB NVMe, 1 TB SSD, ~7.7 TiB NAS (`/nas/nas1`–`nas4`) | 1 GbE (separate personal Tailscale; use `cloud.local` on LAN). Always-on low-power host for persistent lightweight Docker services (e.g. `browserless` headless Chromium on `:3100`), background jobs and bulk storage; avoid heavy CPU/RAM workloads. |
+
+- Connect non-interactively with `ssh -o BatchMode=yes -o ConnectTimeout=5 <user>@<host>.local` (or configured SSH aliases). For `studio`, `work` and `work1`, Tailscale hostnames can be used if mDNS is unavailable.
+- Check live availability, load and free memory (`uptime`, `free -h` or `vm_stat`) before scheduling heavy tasks; `work1` often runs parallel KVM VMs and `work` runs local dev stacks or may be offline.
+- Do not disturb existing user VMs, containers or services on remote hosts, and clean up temporary remote processes, containers and scratch files when finished.
+
 ## 4. Implementation
 
 ### Project conventions
