@@ -22,10 +22,11 @@ Maintain shared instructions, skills and subagent definitions in the canonical `
 
 ## 2. Critical protocols
 
-### Authorization
+### Git authorization
 
 - Never revert changes made by the user or another agent unless asked.
-- Never commit on local `master` or push to remote `master` unless explicitly authorized for that action.
+- Identify the repository's remote and default branch before branch-dependent work. Create branches from the latest verified remote default branch unless the task specifies another base.
+- Protect the default branch and any additional branches protected by repository policy. Never commit or push directly to them without explicit authorization for that action.
 - On other branches, staging, committing and pushing are permitted after the completion gate passes. They are optional unless required by the task.
 - Check the current branch before committing and resolve the destination before pushing.
 - Never bypass or propose bypassing commit hooks.
@@ -46,17 +47,12 @@ Follow repository validation and PR requirements. Report publication blockers in
 
 ### Merged branches
 
-Delete branches whose work is already contained in `master`. Verify containment first:
+Limit automatic branch cleanup to branches associated with the completed implementation task or merged PR. Never delete the default branch or other protected branches.
 
-```sh
-git merge-base --is-ancestor <branch> origin/master
-```
-
-Alternatively, confirm a `0 0` result from `git rev-list --left-right --count <branch>...origin/master`.
-
-Switch off the branch, delete it locally with `git branch -d`, and remotely with `git push origin --delete`.
-
-Never delete branches containing commits absent from `master`. Check branch cleanup before reporting a merge task complete.
+- Refresh remote references. Verify the local and remote branch tips independently against the remote default branch with `git merge-base --is-ancestor <tip> <remote-default>`.
+- Delete only fully contained branches. Preserve any branch with additional commits or uncertain history.
+- Switch off the local branch before using `git branch -d`. For remote deletion, use an explicit lease tied to the verified remote tip so the deletion fails if that tip changes.
+- Verify cleanup before reporting a merge task complete.
 
 ### Monitoring
 
@@ -75,10 +71,11 @@ Before reporting completion, satisfy both the **Completion gate** and **Resource
 
 ### Decisions and scope
 
-- State assumptions. When uncertain, stop, explain the ambiguity and ask. Present competing interpretations instead of choosing silently.
-- Proceed independently when the scope is clear and the change is reversible.
-- Ask before destructive actions, dependency swaps, public API changes or decisions where interpretations change behavior.
-- Suggest simpler approaches when available. Push back when warranted.
+- Proceed autonomously when the objective is clear and the action is reversible.
+- Resolve uncertainty using available context, repository conventions and existing implementations before asking.
+- Make routine implementation decisions independently. Disclose assumptions that materially affect the outcome.
+- Ask only when an unresolved decision materially changes behavior, scope, cost or authorization. Ask before destructive actions, dependency swaps or public API changes unless already authorized.
+- Recommend simpler approaches and push back when warranted.
 
 ### Simplicity and precision
 
@@ -91,13 +88,11 @@ Make the smallest change that satisfies the request.
 
 ### Goal-driven execution
 
-Define success criteria and verify them before completion.
-
-- **Validation changes** — Write tests for invalid inputs, then make them pass.
-- **Bug fixes** — Write a failing regression test first, then make it pass.
-- **Refactoring** — Verify tests pass before and after.
-
-For multi-step tasks, provide a short plan with a verification check for each step. Mark phases complete as you finish them.
+- Define the expected outcome and how to verify it. Execute straightforward tasks directly.
+- For substantial tasks, share a short plan covering implementation and validation. Report meaningful progress, decisions, discoveries and blockers.
+- For bug fixes, reproduce the failure and add a failing regression test before fixing it when practical.
+- For refactoring, verify behavior before and after.
+- For new validation, cover invalid inputs and expected behavior.
 
 ### Planning and delegation
 
@@ -105,11 +100,12 @@ In split planner/executor harnesses, immediately hand off to the executor when a
 
 Read only the plan if needed. Use `exit_plan_mode` where applicable, with a short handoff referencing the plan. Do not repeat investigation, run skill CLIs or rewrite settled plans on the planner turn.
 
-When planner/executor separation or subagents are available:
+In split harnesses, limit planner investigation to ambiguities and architecture decisions. Leave detailed reads, searches, skill CLIs, edits and tests to executors or subagents.
 
-- Limit planner investigation to ambiguities and architecture decisions. Leave detailed reads, searches, skill CLIs, edits and tests to executors or subagents.
-- When subagents are available and a plan has multiple substantial or context-heavy phases or independent file groups, delegate scoped slices to implementer subagents.
-- Use temporary worktrees only for disjoint parallel slices. Integrate their changes into the task branch and remove temporary worktrees immediately afterward.
+- Complete small or tightly coupled tasks directly. Delegate substantial, independent work only when parallel execution or context isolation materially improves delivery. Mandatory watcher rules still apply.
+- Give each worker clear scope, ownership and acceptance criteria. Avoid duplicating assigned investigations.
+- Use temporary worktrees for disjoint parallel changes. Integrate their changes into the task branch and remove temporary worktrees immediately afterward.
+- The coordinating agent remains responsible for the final result and validation.
 
 In Antigravity Orchestrator, invoke `self` with default `inherit` on the executor turn.
 
@@ -119,26 +115,24 @@ Never guess configured planner or executor models. In Antigravity, verify `model
 
 ### Project conventions
 
-Follow existing project patterns and libraries. Check `package.json` first.
+Follow existing project patterns and libraries. Check the project's manifest and package manager first.
 
-- **Branches** — Branch from the latest `master`.
 - **Modules** — Use ESM only. Never use `require()`.
 - **Node** — Honor `.nvmrc` through NVM.
 - **Dependencies** — Justify additions first. Check licenses and alternatives, then use the latest version. Update existing dependencies with NCU.
-- **Package execution** — Use `npm run` or `node_modules/.bin`. Do not install packages through `npx`.
+- **Package execution** — Use the project's package manager to run scripts or use `node_modules/.bin`. Do not install packages through `npx`.
 - **Modern Web Guidance** — The documented exception is `npx -y modern-web-guidance@latest` or `pnpx modern-web-guidance@latest` for its ephemeral upstream CLI.
 - **Commits** — Use Conventional Commits with imperative subjects under 72 characters. Explain the reason in the body.
 - **GitHub** — Use GitHub CLI for GitHub and repository tasks.
 
 ### State management
 
-Use explicit finite state machines for flows, components and processes with multiple states or non-linear transitions.
+Use the simplest representation that makes invalid combinations impossible.
 
-- Represent modes with named states and explicit transitions. Never infer them from combinations of flags or unrelated derived values.
-- Keep state in one machine or context. Place side effects in transitions or actions.
-- Prefer types and schemas that make invalid states unrepresentable. Reject or guard invalid transitions.
-- If a mode cannot be named in one word, model it explicitly.
-- If a simple explicit machine is unclear, describe the states and transitions and ask before introducing ad-hoc branching.
+- Use independent values for independent state.
+- Use discriminated unions or explicit state machines for mutually exclusive modes, dependent states and non-linear transitions.
+- Never infer workflow modes from combinations of unrelated boolean flags.
+- Maintain a single source of truth. Keep transitions and their side effects together. Guard invalid transitions explicitly.
 
 ### Vue and TypeScript
 
@@ -171,23 +165,25 @@ See the [Cloudflare CLI agent guide](https://developers.cloudflare.com/cf/agents
 
 ## 5. Validation
 
-Run applicable checks before completion.
+For changes, use the repository's package manager, scripts and validation conventions. Apply all relevant rows.
 
 | Change | Required checks |
 | --- | --- |
-| Code | `npm run lint`, `npm run typecheck`, and tests for touched files |
+| Code | Lint, type-check and relevant tests |
+| Shared behavior or infrastructure | Relevant checks and broader affected suites |
 | Web UI | Code checks and rendered UI validation |
-| Documentation or configuration | `npm run format:check` when available |
+| Documentation | Formatting and applicable documentation checks |
+| Configuration | Syntax, formatting and applicable configuration validation |
 
-- The test suite must be green before completion.
-- Run every test you change. Run individual files with `npm run test -- path/to/file.spec.ts`.
+- Run every test you change. Run the full suite when required by repository policy, explicitly requested or warranted by the affected scope.
+- All required checks must pass before completion. Investigate failures and distinguish regressions from verified pre-existing failures.
 - Place unit tests alongside their implementation as `[fileName].spec.ts`.
-- Run builds only when the change could break the build. Do not use builds to validate functionality.
-- Report completed checks, results and reasons for skipped checks. Never claim a test or CI run passed before it finishes.
+- Run builds when changes can affect build output or compatibility. Do not use builds to validate functionality.
+- Report completed checks, results, remaining gaps and reasons for skipped checks. Never claim a test or CI run passed before it finishes.
 
 ### Web UI
 
-For user-visible web changes and UI reviews, perform both code and rendered UI validation unless the user explicitly limits the scope.
+When implementing user-visible web changes or explicitly asked for a UI review, perform both code and rendered UI validation unless the user limits the scope.
 
 Keep requested UI checks in plans, handoffs and context summaries until verified or reported blocked.
 
@@ -216,13 +212,18 @@ Git actions remain subject to the critical protocols.
 
 ## 6. Reviews and pull requests
 
-### Reviews of our work
+### Code reviews
 
-When reviewing a PR or changes we are delivering, immediately fix valid in-scope findings, validate the repairs and review the final content again.
+A standalone code review is read-only. Execute checks or repair findings only when the user explicitly authorizes that work.
 
-Stop only for a material blocker, a scope decision or an explicit read-only review request.
+- Inspect the complete diff, affected callers, contracts, state transitions, failure paths and relevant tests.
+- Report actionable findings with their location, trigger, impact and supporting evidence. Give a clear verdict even when there are no findings.
+- Do not run tests, perform browser QA or monitor CI unless requested. Explicit UI reviews follow the Web UI requirements.
+- After analysis, optionally take one CI snapshot for the reviewed commit. Keep CI status separate from the code verdict.
 
-Keep review conclusions separate from test execution and CI status. Repairs remain subject to validation requirements.
+### Reviews during implementation
+
+Within an authorized implementation or repair task, immediately fix valid in-scope findings, validate repairs and review the final content again. Respect explicit read-only limits. Keep review conclusions separate from test results and CI status.
 
 ### Backend dependencies
 
@@ -234,9 +235,7 @@ When a PR requires changes to or deployment of backend services or infrastructur
 
 ## 7. Resource cleanup
 
-Cleanup is preauthorized and mandatory before completion. Only an explicit user request to retain a resource overrides it.
-
-Track resources from creation and preserve their ownership details through handoffs.
+Cleanup is preauthorized for task-owned resources and the PR-specific worktrees described below. Clean up before completion unless the user explicitly requests retention. Track resources from creation and preserve ownership details through handoffs.
 
 ### Processes and browsers
 
@@ -247,13 +246,11 @@ Track resources from creation and preserve their ownership details through hando
 
 ### Worktree cleanup
 
-Track worktree paths, branches and associated PRs.
+Track task worktree paths, branches and associated PRs. When completing or merging a PR, check its live status and inspect all worktrees associated with that PR, including those from previous tasks. Perform repository-wide historical cleanup only when explicitly requested.
 
-Before finishing, inspect retained task worktrees in every repository used and check live PR status.
-
-- Remove worktrees for merged PRs, including earlier task, review and synchronization worktrees.
-- Retain worktrees for unmerged PRs or ongoing work unless separately authorized to remove them.
-- Confirm committed work is included in the merged PR. Ancestry of the worktree head in the merged PR head is sufficient, including squash merges.
+- Remove temporary task worktrees after use and inactive worktrees for the merged PR. Never remove active worktrees or interfere with unrelated work.
+- Retain worktrees needed by unmerged PRs or ongoing work.
+- Before removing a temporary worktree, verify that its work is preserved on the task branch or another retained ref. For merged PRs, confirm inclusion in the PR. Ancestry of the worktree head in the merged PR head is sufficient, including squash merges.
 - When inclusion is uncertain, preserve commits in a verified, recoverable backup before removal.
 - Preserve uncommitted changes, necessary ignored files and investigation artifacts in a verified private backup outside the worktree.
 - Use supported archive operations for managed worktrees and repository removal helpers otherwise.
