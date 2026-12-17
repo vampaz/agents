@@ -229,8 +229,6 @@ Git actions remain subject to the critical protocols.
 
 ### Code reviews
 
-When the user requests an Opus review or asks whether one has run, start it if the current changes have no completed or running Opus review. Call the Claude CLI directly with the requested model (for Opus 5.5, `claude -p --model claude-opus-5-5`). Treat “Cloud Opus” as Claude Opus. Check availability or authentication only if the command fails. Verify the model in the result and never silently substitute another model.
-
 A standalone code review is read-only. Execute checks or repair findings only when the user explicitly authorizes that work.
 
 - Inspect the complete diff, affected callers, contracts, state transitions, failure paths and relevant tests.
