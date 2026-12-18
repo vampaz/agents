@@ -139,6 +139,7 @@ Follow existing project patterns and libraries. Check the project's manifest and
 - **Modern Web Guidance** — The documented exception is `npx -y modern-web-guidance@latest` or `pnpx modern-web-guidance@latest` for its ephemeral upstream CLI.
 - **Commits** — Use Conventional Commits with imperative subjects under 72 characters. Explain the reason in the body.
 - **GitHub** — Use GitHub CLI for GitHub and repository tasks.
+- **Local HTTPS URLs** — When a project uses local TLS (for example `@vampaz/vite-plugin-local-tls` / `localtest.me`), always inspect server logs (such as `astro dev logs`) to find and share the HTTPS URL (`https://<host>.localtest.me`), and use it for browser verification. Never share plaintext `http://localhost:<port>` links when a local HTTPS URL is available.
 
 ### State management
 
